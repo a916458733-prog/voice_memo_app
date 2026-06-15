@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>语音速记 Demo</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:#1a1a2e;display:flex;justify-content:center;align-items:center;
+  min-height:100vh;color:#eee
+}
+.phone{
+  width:390px;height:780px;background:#1a1a2e;border-radius:40px;
+  border:2px solid #333;overflow:hidden;display:flex;flex-direction:column;
+  box-shadow:0 20px 60px rgba(0,0,0,.5);position:relative
+}
+.notch{width:150px;height:28px;background:#111;border-radius:0 0 16px 16px;margin:0 auto;z-index:10;flex-shrink:0}
+header{padding:8px 20px 4px;text-align:center;font-size:17px;font-weight:600;letter-spacing:1px;color:#ccc;flex-shrink:0}
+
+/* ===== 列表页 ===== */
+.page{flex:1;display:flex;flex-direction:column}
+.page.hidden{display:none}
+.list-area{flex:1;overflow-y:auto;padding:4px 16px 0}
+.list-area::-webkit-scrollbar{width:3px}
+.list-area::-webkit-scrollbar-thumb{background:#333;border-radius:3px}
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#555}
+.empty-state .icon{font-size:48px;margin-bottom:12px;opacity:.5}
+.empty-state p{font-size:15px}
+.empty-state .hint{font-size:12px;color:#444;margin-top:6px}
+
+.date-label{font-size:12px;color:#555;font-weight:500;padding:10px 4px 4px}
+
+.recording-item{background:rgba(255,255,255,.04);border-radius:10px;margin-bottom:4px;overflow:hidden}
+.item-row{display:flex;align-items:center;padding:6px 10px 4px;transition:background .2s}
+.card-title-row{padding:0 10px}
+.card-title{
+  display:block;width:100%;background:transparent;border:none;border-bottom:1px solid transparent;
+  color:#aaa;font-size:14px;padding:2px 0 4px 36px;outline:none;
+  transition:border-color .2s;cursor:text
+}
+.card-title:focus{border-bottom-color:#6366f1;color:#ddd}
+.card-title::placeholder{color:#444}
+.item-info{flex:1;min-width:0;margin-left:10px;cursor:pointer}
+.item-name{font-size:13px;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item-time{font-size:11px;color:#666;margin-top:1px}
+.action-btn{width:26px;height:26px;border-radius:50%;border:none;background:transparent;color:#555;cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.action-btn:hover{background:rgba(255,255,255,.08);color:#aaa}
+.trans-status{display:flex;align-items:center;gap:6px;padding:0 10px 4px 52px;font-size:11px}
+.spin{width:10px;height:10px;border:2px solid rgba(99,102,241,.3);border-top-color:#6366f1;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status-done{color:#22c55e}.status-error{color:#ef4444}
+.trans-preview{padding:0 10px 4px 52px;cursor:pointer}
+.trans-preview .preview-box{
+  font-size:12px;color:#999;line-height:1.5;background:rgba(255,255,255,.02);
+  border-radius:6px;padding:5px 8px;border-left:3px solid rgba(99,102,241,.3);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden
+}
+.append-row{display:flex;align-items:center;gap:6px;padding:0 10px 6px 52px}
+.append-btn{
+  display:flex;align-items:center;gap:4px;background:rgba(99,102,241,.1);
+  border:1px solid rgba(99,102,241,.2);color:#818cf8;border-radius:14px;
+  padding:3px 10px;font-size:11px;cursor:pointer;transition:all .2s
+}
+.append-btn:hover{background:rgba(99,102,241,.2)}
+.append-btn.recording{background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.3);color:#ef4444;animation:pulse-mini 1s ease-in-out infinite}
+@keyframes pulse-mini{0%,100%{box-shadow:0 0 6px rgba(239,68,68,.2)}50%{box-shadow:0 0 14px rgba(239,68,68,.5)}}
+.append-btn .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+
+.footer{padding:16px 20px 8px;display:flex;flex-direction:column;align-items:center;flex-shrink:0}
+#timer{font-size:36px;font-weight:200;color:#888;letter-spacing:3px;font-variant-numeric:tabular-nums;margin-bottom:4px}
+#recordBtn{
+  width:96px;height:96px;border-radius:50%;border:none;cursor:pointer;margin:6px 0;
+  background:linear-gradient(135deg,#6366f1,#8b5cf6);
+  display:flex;align-items:center;justify-content:center;transition:all .3s;position:relative;
+  box-shadow:0 4px 20px rgba(99,102,241,.3)
+}
+#recordBtn:active{transform:scale(.92)}
+#recordBtn.recording{
+  background:linear-gradient(135deg,#ef4444,#dc2626);
+  box-shadow:0 0 30px rgba(239,68,68,.5);animation:pulse 1.5s ease-in-out infinite
+}
+@keyframes pulse{0%,100%{box-shadow:0 0 20px rgba(239,68,68,.4)}50%{box-shadow:0 0 40px rgba(239,68,68,.7)}}
+#recordBtn .inner{transition:transform .3s;display:flex;align-items:center;justify-content:center}
+#recordBtn.recording .inner svg{display:none}
+#recordBtn.recording .inner::after{content:'';width:28px;height:28px;background:white;border-radius:6px;display:block}
+#statusText{font-size:13px;color:#666;margin-top:2px}
+#statusText.recording{color:#ef4444}
+.engine-row{display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 20px 12px;font-size:11px;flex-shrink:0}
+.engine-row label{color:#555}
+.engine-row select{background:rgba(255,255,255,.06);color:#999;border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;outline:none}
+
+/* ===== 详情页 ===== */
+.detail-header{display:flex;align-items:center;padding:4px 12px;gap:8px;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.04)}
+.detail-back{width:32px;height:32px;border-radius:50%;border:none;background:transparent;color:#999;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.detail-back:hover{background:rgba(255,255,255,.06);color:#ddd}
+.detail-title{flex:1;font-size:15px;font-weight:500;color:#ccc}
+.detail-meta{font-size:11px;color:#555}
+.detail-body{flex:1;overflow-y:auto;padding:8px 12px}
+.detail-body::-webkit-scrollbar{width:3px}
+.detail-body::-webkit-scrollbar-thumb{background:#333;border-radius:3px}
+.segment-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;margin-bottom:4px;transition:all .3s;cursor:default}
+.segment-item:hover{background:rgba(255,255,255,.02)}
+.segment-item.active{background:rgba(99,102,241,.15);box-shadow:inset 3px 0 0 #6366f1}
+.seg-play-btn{width:32px;height:32px;border-radius:50%;border:none;background:rgba(99,102,241,.15);color:#818cf8;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .2s;margin-top:2px}
+.seg-play-btn:hover{background:rgba(99,102,241,.3);transform:scale(1.05)}
+.segment-item.active .seg-play-btn{background:#6366f1;color:#fff}
+.seg-play-btn.playing{background:#ef4444;color:#fff;animation:pulse-mini 1s ease-in-out infinite}
+.seg-text{flex:1;font-size:14px;line-height:1.6;color:#ccc}
+.segment-item.active .seg-text{color:#fff}
+.seg-time{font-size:10px;color:#555;white-space:nowrap;margin-top:3px;flex-shrink:0}
+.detail-footer{padding:8px 12px 12px;display:flex;gap:8px;flex-shrink:0;border-top:1px solid rgba(255,255,255,.04)}
+.detail-footer button{flex:1;padding:8px;border-radius:8px;border:none;font-size:12px;cursor:pointer;transition:all .2s}
+.detail-footer .df-export{background:rgba(34,197,94,.1);color:#22c55e;border:1px solid rgba(34,197,94,.2)}
+.detail-footer .df-export:hover{background:rgba(34,197,94,.2)}
+.detail-footer .df-delete{background:rgba(239,68,68,.1);color:#ef4444;border:1px solid rgba(239,68,68,.2)}
+.detail-footer .df-delete:hover{background:rgba(239,68,68,.2)}
+.seg-progress{height:2px;background:rgba(255,255,255,.06);border-radius:2px;margin:2px 0 0 42px;overflow:hidden}
+.seg-progress .bar{height:100%;width:0%;background:linear-gradient(90deg,#6366f1,#818cf8);border-radius:2px;transition:width .1s linear}
+</style>
+</head>
+<body>
+<div class="phone">
+<div class="notch"></div>
+
+<div class="page" id="listPage">
+  <header>语音速记</header>
+  <div class="list-area" id="listArea"></div>
+  <div class="footer">
+    <div id="timer">00:00</div>
+    <button id="recordBtn"><div class="inner"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></div></button>
+    <div id="statusText">点击录制</div>
+  </div>
+  <div class="engine-row"><label>转写引擎</label><select id="engineSelect"><option>平台原生语音识别</option><option>Whisper 本地引擎</option></select></div>
+</div>
+
+<div class="page hidden" id="detailPage">
+  <div class="detail-header">
+    <button class="detail-back" onclick="backToList()">‹</button>
+    <div><div class="detail-title" id="detailTitle"></div><div class="detail-meta" id="detailMeta"></div></div>
+  </div>
+  <div class="detail-body" id="detailBody"></div>
+  <div class="detail-footer">
+    <button class="df-export" onclick="detailExport()">📄 导出 Word</button>
+    <button class="df-delete" onclick="detailDelete()">🗑 删除</button>
+  </div>
+</div>
+
+</div>
+
+<script>
+// ===== 数据 =====
+const mockData = [
+  {date:'2026-06-15',files:[
+    {name:'14-32-05',time:'14:32:05',title:'',transcribed:true,text:'今天下午的会议记录需要整理一下。重点是讨论了下个季度的产品规划。大家一致认为应该优先优化用户体验。'},
+    {name:'11-20-18',time:'11:20:18',title:'',transcribed:true,text:'早上和团队对齐了本周的开发任务。前端部分需要在周三前完成接口联调。'},
+    {name:'09-05-00',time:'09:05:00',title:'',transcribed:false,text:null,transcribing:true},
+  ]},
+  {date:'2026-06-14',files:[
+    {name:'16-48-33',time:'16:48:33',title:'周末计划',transcribed:true,text:'周末计划学习 Flutter 状态管理方案。对比 Provider 和 Riverpod 的差异。社区更推荐 Riverpod。'},
+    {name:'10-12-07',time:'10:12:07',title:'语音速记灵感',transcribed:true,text:'突发灵感可以做一个语音速记工具。支持多平台同步。这样很方便。'},
+  ]},
+  {date:'2026-06-13',files:[
+    {name:'20-01-44',time:'20:01:44',title:'',transcribed:true,text:'读了一篇关于边缘计算的文章。对物联网场景很有启发。部署成本比想象中低。'},
+    {name:'08-30-22',time:'08:30:22',title:'',transcribed:false,text:null,transcribing:false},
+  ]}
+];
+
+function splitToSegments(text,duration){
+  if(!text)return[];
+  const parts=text.split(/(?<=[。！？])/).map(s=>s.trim()).filter(Boolean);
+  const per=duration/parts.length;
+  return parts.map((t,i)=>({text:t,start:Math.round(i*per*10)/10,end:Math.round((i+1)*per*10)/10}));
+}
+mockData.forEach(g=>g.files.forEach(f=>{
+  if(f.transcribed&&f.text&&!f.segments)f.segments=splitToSegments(f.text,8+Math.random()*4);
+  if(!f.title&&f.transcribed&&f.text)f.title=f.text.replace(/[，。！？、：；\s]/g,'').slice(0,5);
+}));
+
+// ===== 状态 =====
+let isRecording=false,appendRecording=false,appendGroupDate=null,seconds=0,timerInterval=null;
+let playStates={};
+let detailFile=null,detailGroupDate='',detailFileName='';
+let segPlaying=false,segPaused=false,segCurrentIdx=-1,segTimer=null,segElapsed=0;
+
+const listArea=document.getElementById('listArea');
+const recordBtn=document.getElementById('recordBtn'),timer=document.getElementById('timer');
+const statusText=document.getElementById('statusText'),engineSelect=document.getElementById('engineSelect');
+const listPage=document.getElementById('listPage'),detailPage=document.getElementById('detailPage');
+const detailBody=document.getElementById('detailBody'),detailTitle=document.getElementById('detailTitle'),detailMeta=document.getElementById('detailMeta');
+
+function nowTimeStr(){const n=new Date();return{str:`${String(n.getHours()).padStart(2,'0')}-${String(n.getMinutes()).padStart(2,'0')}-${String(n.getSeconds()).padStart(2,'0')}`,display:`${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}:${String(n.getSeconds()).padStart(2,'0')}`}}
+
+// ===== 渲染列表 =====
+function renderList(data){
+  let h='',lastDate='';
+  for(const g of data){
+    if(!g.files||!g.files.length)continue;
+    for(const f of g.files){
+      if(g.date!==lastDate){h+=`<div class="date-label">${g.date}</div>`;lastDate=g.date}
+      const ip=playStates[g.date+'_'+f.name]||false;
+      h+=`<div class="recording-item" onclick="openDetail('${g.date}','${f.name}')" style="cursor:pointer">
+        <div class="item-row" onclick="event.stopPropagation();togglePlay('${g.date}','${f.name}')">
+          <div class="play-icon" style="width:32px;height:32px;border-radius:50%;background:rgba(99,102,241,.2);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="${ip?'#6366f1':'currentColor'}">${ip?'<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>':'<polygon points="8,5 19,12 8,19"/>'}</svg>
+          </div>
+          <div class="item-info"><div class="item-name">${f.name}</div><div class="item-time">${f.time}</div></div>
+          <button class="action-btn" onclick="event.stopPropagation();exportWord('${g.date}','${f.name}')" ${f.transcribed?'':'disabled'}>📄</button>
+          <button class="action-btn" onclick="event.stopPropagation();deleteItem('${g.date}','${f.name}')">✕</button>
+        </div>
+        <div class="card-title-row"><input class="card-title" type="text" value="${esc(f.title)}" placeholder="输入标题…" onchange="updateFileTitle('${g.date}','${f.name}',this.value)" onclick="event.stopPropagation()"></div>
+        <div class="trans-status">${f.transcribing?'<div class="spin"></div><span>转写中…</span>':f.transcribed?'<span class="status-done">✓ 已转写</span>':'<span style="color:#666">等待转写…</span>'}</div>
+        ${f.transcribed&&f.text?`<div class="trans-preview" onclick="event.stopPropagation();openDetail('${g.date}','${f.name}')"><div class="preview-box">${esc(f.text)}</div></div>`:''}
+        <div class="append-row">
+          <button class="append-btn" onclick="event.stopPropagation();startAppend('${g.date}')">${appendRecording&&appendGroupDate===g.date?'<span class="dot"></span>录音中…':'<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 2a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>续录'}</button>
+        </div>
+      </div>`;
+    }
+  }
+  listArea.innerHTML=h||`<div class="empty-state"><div class="icon">🎤</div><p>还没有录音记录</p><p class="hint">点击下方按钮开始录制</p></div>`;
+}
+
+function esc(t){if(!t)return'';const d=document.createElement('div');d.textContent=t;return d.innerHTML}
+function updateFileTitle(d,n,v){const g=mockData.find(x=>x.date===d);if(g){const f=g.files.find(x=>x.name===n);if(f)f.title=v}}
+
+function togglePlay(d,n){
+  const k=d+'_'+n;playStates[k]=!playStates[k];renderList(mockData);
+  if(playStates[k])setTimeout(()=>{playStates[k]=false;renderList(mockData)},2000);
+}
+function deleteItem(d,n){const g=mockData.find(x=>x.date===d);if(g)g.files=g.files.filter(f=>f.name!==n);renderList(mockData)}
+function exportWord(d,n){
+  const g=mockData.find(x=>x.date===d);if(!g)return;const f=g.files.find(x=>x.name===n);if(!f||!f.text)return;
+  statusText.textContent='导出成功 ✓';statusText.style.color='#22c55e';
+  setTimeout(()=>{statusText.textContent='点击录制';statusText.style.color=''},2000)
+}
+
+// ===== 续录 =====
+function startAppend(d){
+  if(appendRecording)return;
+  appendRecording=true;appendGroupDate=d;renderList(mockData);
+  statusText.textContent='续录中…';statusText.classList.add('recording');
+  seconds=0;timerInterval=setInterval(()=>{seconds++;timer.textContent=formatTime(seconds)},1000)
+}
+function stopAppend(){
+  appendRecording=false;const d=appendGroupDate;appendGroupDate=null;
+  clearInterval(timerInterval);statusText.textContent='正在保存…';statusText.classList.remove('recording');
+  setTimeout(()=>{
+    const{str,display}=nowTimeStr();
+    let g=mockData.find(x=>x.date===d);if(!g){g={date:d,files:[]};mockData.unshift(g)}
+    const nf={name:str,time:display,title:'',transcribed:false,text:null,transcribing:true};
+    g.files.unshift(nf);renderList(mockData);timer.textContent='00:00';
+    setTimeout(()=>{
+      nf.transcribing=false;nf.transcribed=true;nf.text='这是续录的语音自动转写结果。可以连续录制多段内容。自动归入同一天。';
+      nf.segments=splitToSegments(nf.text,6);
+      if(!nf.title)nf.title=nf.text.replace(/[，。！？、：；\s]/g,'').slice(0,5);
+      renderList(mockData);statusText.textContent='点击录制'
+    },3000)
+  },500)
+}
+function formatTime(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+
+recordBtn.addEventListener('click',()=>{
+  if(appendRecording){stopAppend();return}
+  if(isRecording){
+    clearInterval(timerInterval);recordBtn.classList.remove('recording');
+    statusText.textContent='正在保存…';statusText.classList.remove('recording');
+    setTimeout(()=>{
+      const{str,display}=nowTimeStr();const today='2026-06-15';
+      let g=mockData.find(x=>x.date===today);if(!g){g={date:today,files:[]};mockData.unshift(g)}
+      const nf={name:str,time:display,title:'',transcribed:false,text:null,transcribing:true};
+      g.files.unshift(nf);renderList(mockData);
+      setTimeout(()=>{
+        nf.transcribing=false;nf.transcribed=true;nf.text='这是新录制的语音自动转写结果。Whisper 模型可以准确识别中文内容。支持实时转写。';
+        nf.segments=splitToSegments(nf.text,6);
+        if(!nf.title)nf.title=nf.text.replace(/[，。！？、：；\s]/g,'').slice(0,5);
+        renderList(mockData);statusText.textContent='点击录制'
+      },3000)
+    },500);
+    isRecording=false;timer.textContent='00:00'
+  }else{
+    recordBtn.classList.add('recording');statusText.textContent='录音中...';statusText.classList.add('recording');
+    seconds=0;timerInterval=setInterval(()=>{seconds++;timer.textContent=formatTime(seconds)},1000);isRecording=true
+  }
+});
+
+engineSelect.addEventListener('change',function(){
+  statusText.textContent=`已切换到: ${this.value}`;
+  setTimeout(()=>{statusText.textContent=isRecording?'录音中...':'点击录制'},1500)
+});
+
+// ============ 详情页 ============
+function openDetail(date,name){
+  stopSegmentPlay();
+  const g=mockData.find(x=>x.date===date);if(!g)return;
+  const f=g.files.find(x=>x.name===name);if(!f||!f.segments)return;
+  detailFile=f;detailGroupDate=date;detailFileName=name;
+  detailTitle.textContent=f.title||name;
+  detailMeta.textContent=`${date} ${f.time} · ${f.segments.length}句`;
+  renderDetail(f.segments);
+  listPage.classList.add('hidden');detailPage.classList.remove('hidden');
+}
+function backToList(){stopSegmentPlay();listPage.classList.remove('hidden');detailPage.classList.add('hidden')}
+
+function renderDetail(segs){
+  if(!segs||!segs.length){detailBody.innerHTML='<div style="text-align:center;color:#555;padding:40px;font-size:13px">暂无转写内容</div>';return}
+  let h='';
+  segs.forEach((s,i)=>{
+    h+=`<div class="segment-item ${i===segCurrentIdx?'active':''}" data-idx="${i}">
+      <button class="seg-play-btn ${i===segCurrentIdx&&segPlaying?'playing':''}" onclick="toggleSegmentPlay(${i})">${i===segCurrentIdx&&segPlaying?'⏸':'▶'}</button>
+      <div class="seg-text">${esc(s.text)}</div>
+      <div class="seg-time">${fmtDur(s.start)}</div>
+    </div>`;
+    if(i===segCurrentIdx&&segPlaying)h+=`<div class="seg-progress"><div class="bar" id="segProgressBar"></div></div>`;
+  });
+  detailBody.innerHTML=h;
+  if(segCurrentIdx>=0){const el=detailBody.querySelector(`[data-idx="${segCurrentIdx}"]`);if(el)el.scrollIntoView({block:'center',behavior:'smooth'})}
+  if(segPlaying&&segCurrentIdx>=0)updateProgressBar();
+}
+function fmtDur(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0')}
+
+function toggleSegmentPlay(idx){
+  if(segCurrentIdx===idx&&segPlaying){pauseSegmentPlay();return}
+  if(segCurrentIdx!==idx){segCurrentIdx=idx;segElapsed=0}
+  startSegmentPlay();
+}
+function startSegmentPlay(){
+  if(!detailFile||!detailFile.segments||segCurrentIdx<0)return;
+  const seg=detailFile.segments[segCurrentIdx];if(!seg)return;
+  segPlaying=true;segPaused=false;renderDetail(detailFile.segments);
+  const dur=seg.end-seg.start;segElapsed=segElapsed||0;
+  if(segTimer)clearInterval(segTimer);
+  segTimer=setInterval(()=>{
+    segElapsed+=0.1;
+    if(segElapsed>=dur){
+      clearInterval(segTimer);
+      if(segCurrentIdx<detailFile.segments.length-1){segCurrentIdx++;segElapsed=0;startSegmentPlay()}
+      else{segPlaying=false;segCurrentIdx=-1;segElapsed=0;renderDetail(detailFile.segments)}
+    }else updateProgressBar();
+  },100);
+}
+function pauseSegmentPlay(){segPlaying=false;if(segTimer){clearInterval(segTimer);segTimer=null}renderDetail(detailFile.segments)}
+function stopSegmentPlay(){if(segTimer){clearInterval(segTimer);segTimer=null}segPlaying=false;segCurrentIdx=-1;segElapsed=0}
+function updateProgressBar(){const bar=document.getElementById('segProgressBar');if(!bar||!detailFile||!detailFile.segments[segCurrentIdx])return;const seg=detailFile.segments[segCurrentIdx];bar.style.width=Math.min(segElapsed/(seg.end-seg.start)*100,100)+'%'}
+function detailExport(){if(!detailFile)return;exportWord(detailGroupDate,detailFileName)}
+function detailDelete(){if(!detailFile)return;deleteItem(detailGroupDate,detailFileName);backToList()}
+
+// ===== 启动 =====
+renderList(mockData);
+</script>
+</body>
+</html>
