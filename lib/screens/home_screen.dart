@@ -8,8 +8,10 @@ import 'package:audioplayers/audioplayers.dart';
 import '../models/recording.dart';
 import '../services/recording_service.dart';
 import '../engines/stt_engine_manager.dart';
+import '../engines/platform_stt_engine.dart';
 import '../widgets/recording_item.dart';
 import '../widgets/engine_selector.dart';
+import 'detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -51,9 +53,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  void _onEngineChanged() {
-    // 引擎切换后不需要特殊操作
-  }
+  void _onEngineChanged() {}
 
   // ---- 录音 ----
   Future<void> _startRecording() async {
@@ -62,6 +62,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!hasPermission) {
         _showSnackBar('需要麦克风权限');
         return;
+      }
+
+      // 启动实时语音识别
+      final engine = _engineManager.currentEngine;
+      if (engine is PlatformSttEngine) {
+        try { await engine.startListening(); } catch (_) {}
       }
 
       final filePath = _recordingService.todayFilePath;
@@ -79,7 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _recordingSeconds = 0;
       });
 
-      _timer = Timer.periodic(Duration(seconds: 1), (_) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _recordingSeconds++);
       });
     } catch (e) {
@@ -88,121 +94,82 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _stopRecording() async {
+    String? path;
+    String? sttText;
+
     try {
-      final path = await _recorder.stop();
-      _timer?.cancel();
+      path = await _recorder.stop();
+    } catch (_) {}
+    _timer?.cancel();
 
-      if (mounted) setState(() => _isRecording = false);
+    // 获取 STT 转写结果
+    final engine = _engineManager.currentEngine;
+    if (engine is PlatformSttEngine) {
+      try { sttText = await engine.stopListening(); } catch (_) {}
+    }
 
-      if (path != null) {
-        // record 包返回的已经是完整路径，保留原文件
-        _refreshRecordings();
-        _autoTranscribe(path);
+    if (mounted) setState(() => _isRecording = false);
+
+    if (path != null) {
+      final name = path.split('/').last;
+      final date = path.split('/')[path.split('/').length - 2];
+      final text = (sttText != null && sttText.isNotEmpty) ? sttText : '';
+
+      // 保存转写结果
+      if (text.isNotEmpty) {
+        _recordingService.saveMeta(name, date, {
+          'transcription': text,
+          'engineUsed': _engineManager.currentEngineId,
+          'durationSeconds': _recordingSeconds,
+          'segments': [],
+        });
       }
-    } catch (e) {
-      _showSnackBar('保存录音失败: $e');
+
+      _refreshRecordings();
     }
   }
 
-  // ---- 自动转写 ----
-  Future<void> _autoTranscribe(String path) async {
-    final name = path.split('/').last;
-    final date = path.split('/')[path.split('/').length - 2];
-
-    setState(() {
-      for (var group in _recordings) {
-        for (var r in group.value) {
-          if (r.path == path) r.isTranscribing = true;
-        }
-      }
-    });
-
-    try {
-      final result = await _engineManager.transcribe(path);
-      _recordingService.saveMeta(name, date, {
-        'transcription': result.text,
-        'engineUsed': _engineManager.currentEngineId,
-        'durationSeconds': result.durationSeconds,
-        'segments': result.segments?.map((s) => {
-          'start': s.start,
-          'end': s.end,
-          'text': s.text,
-        }).toList(),
-      });
-    } catch (e) {
-      _showSnackBar('转写失败: $e');
-    }
-
-    _refreshRecordings();
+  // ---- 详情页 ----
+  void _openDetail(Recording recording) {
+    final date = recording.date;
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => DetailScreen(recording: recording, date: date),
+    ));
   }
 
   // ---- 播放 ----
   Future<void> _playRecording(Recording recording) async {
     if (_isPlaying && _playingPath == recording.path) {
       await _player.stop();
-      setState(() {
-        _isPlaying = false;
-        _playingPath = null;
-      });
+      setState(() { _isPlaying = false; _playingPath = null; });
       return;
     }
-
-    if (_isPlaying) {
-      await _player.stop();
-    }
+    if (_isPlaying) await _player.stop();
 
     try {
       await _player.play(DeviceFileSource(recording.path));
-      setState(() {
-        _isPlaying = true;
-        _playingPath = recording.path;
-      });
-
+      setState(() { _isPlaying = true; _playingPath = recording.path; });
       _player.onPlayerComplete.listen((_) {
-        if (mounted) {
-          setState(() {
-            _isPlaying = false;
-            _playingPath = null;
-          });
-        }
+        if (mounted) setState(() { _isPlaying = false; _playingPath = null; });
       });
-    } catch (e) {
-      _showSnackBar('播放失败: $e');
-    }
+    } catch (_) {}
   }
 
-  // ---- 导出 Word ----
+  // ---- 导出 ----
   Future<void> _exportWord(Recording recording) async {
     final text = recording.transcription;
     if (text == null || text.isEmpty) {
       _showSnackBar('没有转写结果可导出');
       return;
     }
-
-    // 简易文本导出（Word 完整导出需 docx_template 包在运行时处理）
-    // 这里先用 .txt 导出，跨平台兼容
     final dir = await getApplicationDocumentsDirectory();
     final exportDir = Directory('${dir.path}/exports');
     if (!exportDir.existsSync()) exportDir.createSync(recursive: true);
-
     final exportFile = File('${exportDir.path}/${recording.date}_${recording.displayName}.txt');
-    final content = '''
-语音速记 - ${recording.date} ${recording.displayName}
-${'=' * 40}
-录音时间: ${recording.displayTime}
-${recording.durationSeconds > 0 ? '录音时长: ${recording.durationFormatted}' : ''}
-转写引擎: ${_engineManager.currentEngineId}
-
-${'=' * 40}
-转写全文:
-
-$text
-''';
-    await exportFile.writeAsString(content);
+    await exportFile.writeAsString('语音速记 - ${recording.date} ${recording.displayName}\n${'=' * 40}\n录音时间: ${recording.displayTime}\n${recording.durationSeconds > 0 ? '录音时长: ${recording.durationFormatted}' : ''}\n转写引擎: ${_engineManager.currentEngineId}\n\n${'=' * 40}\n转写全文:\n\n$text\n');
     _showSnackBar('导出成功: ${exportFile.path}');
   }
 
-  // ---- 删除 ----
   void _deleteRecording(Recording recording) {
     _recordingService.deleteRecording(recording);
     _refreshRecordings();
@@ -210,10 +177,7 @@ $text
 
   void _showSnackBar(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: TextStyle(fontSize: 13)),
-      duration: Duration(seconds: 2),
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
   }
 
   @override
@@ -230,22 +194,17 @@ $text
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Color(0xFF1a1a2e),
+      backgroundColor: const Color(0xFF1a1a2e),
       appBar: AppBar(
-        title: Text('语音速记', style: TextStyle(color: Colors.grey[300])),
+        title: const Text('语音速记', style: TextStyle(color: Colors.grey)),
         centerTitle: true,
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: Column(
         children: [
-          // 录音列表
           Expanded(child: _buildRecordingList()),
-
-          // 录制按钮
           _buildRecorderArea(),
-
-          // 引擎选择器
           EngineSelector(engineManager: _engineManager),
         ],
       ),
@@ -258,10 +217,10 @@ $text
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('🎤', style: TextStyle(fontSize: 48)),
-            SizedBox(height: 12),
+            const Text('🎤', style: TextStyle(fontSize: 48)),
+            const SizedBox(height: 12),
             Text('还没有录音记录', style: TextStyle(color: Colors.grey[600], fontSize: 15)),
-            SizedBox(height: 6),
+            const SizedBox(height: 6),
             Text('点击下方按钮开始录制', style: TextStyle(color: Colors.grey[700], fontSize: 12)),
           ],
         ),
@@ -269,7 +228,7 @@ $text
     }
 
     return ListView.builder(
-      padding: EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       itemCount: _recordings.length,
       itemBuilder: (context, index) {
         final group = _recordings[index];
@@ -277,16 +236,14 @@ $text
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: EdgeInsets.only(top: 8, bottom: 4, left: 4),
-              child: Text(
-                group.key,
-                style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.w500),
-              ),
+              padding: const EdgeInsets.only(top: 8, bottom: 4, left: 4),
+              child: Text(group.key, style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.w500)),
             ),
             ...group.value.map((r) => RecordingItem(
               recording: r,
               isPlaying: _isPlaying && _playingPath == r.path,
               onPlay: () => _playRecording(r),
+              onTap: () => _openDetail(r),
               onDelete: () => _deleteRecording(r),
               onExport: () => _exportWord(r),
             )),
@@ -297,58 +254,44 @@ $text
   }
 
   Widget _buildRecorderArea() {
-    final timerText = _isRecording
-        ? '${(_recordingSeconds ~/ 60).toString().padLeft(2, '0')}:${(_recordingSeconds % 60).toString().padLeft(2, '0')}'
-        : '00:00';
-
     return Container(
-      padding: EdgeInsets.only(top: 16, bottom: 4),
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
       child: Column(
         children: [
           Text(
-            timerText,
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w200,
-              color: Colors.grey[500],
-              letterSpacing: 2,
-            ),
+            _isRecording
+                ? '${(_recordingSeconds ~/ 60).toString().padLeft(2, '0')}:${(_recordingSeconds % 60).toString().padLeft(2, '0')}'
+                : '00:00',
+            style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w200, color: Colors.grey, letterSpacing: 2),
           ),
-          SizedBox(height: 8),
+          const SizedBox(height: 8),
           GestureDetector(
             onTap: _isRecording ? _stopRecording : _startRecording,
             child: AnimatedContainer(
-              duration: Duration(milliseconds: 300),
-              width: 80,
-              height: 80,
+              duration: const Duration(milliseconds: 300),
+              width: 80, height: 80,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: _isRecording
-                    ? LinearGradient(colors: [Colors.redAccent, Colors.red])
-                    : LinearGradient(colors: [Color(0xFF6366f1), Color(0xFF8b5cf6)]),
+                    ? const LinearGradient(colors: [Colors.redAccent, Colors.red])
+                    : const LinearGradient(colors: [Color(0xFF6366f1), Color(0xFF8b5cf6)]),
                 boxShadow: _isRecording
                     ? [BoxShadow(color: Colors.red.withOpacity(0.5), blurRadius: 40, spreadRadius: 5)]
-                    : [BoxShadow(color: Color(0xFF6366f1).withOpacity(0.3), blurRadius: 30)],
+                    : [BoxShadow(color: const Color(0xFF6366f1).withOpacity(0.3), blurRadius: 30)],
               ),
               child: AnimatedScale(
                 scale: _isRecording ? 0.6 : 1.0,
-                duration: Duration(milliseconds: 300),
+                duration: const Duration(milliseconds: 300),
                 child: _isRecording
-                    ? Container(width: 24, height: 24, decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(4),
-                      ))
-                    : Icon(Icons.mic, color: Colors.white, size: 32),
+                    ? Container(width: 24, height: 24, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(4)))
+                    : const Icon(Icons.mic, color: Colors.white, size: 32),
               ),
             ),
           ),
-          SizedBox(height: 6),
+          const SizedBox(height: 6),
           Text(
             _isRecording ? '录音中...' : '点击录制',
-            style: TextStyle(
-              fontSize: 12,
-              color: _isRecording ? Colors.redAccent : Colors.grey[600],
-            ),
+            style: TextStyle(fontSize: 12, color: _isRecording ? Colors.redAccent : Colors.grey[600]),
           ),
         ],
       ),
