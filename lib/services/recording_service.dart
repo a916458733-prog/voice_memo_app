@@ -88,7 +88,7 @@ class RecordingService {
     try {
       final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       return Recording.fromJson(fileName, '$_recordingsPath/$date/$fileName', date, json);
-    } catch {
+    } catch (_) {
       return null;
     }
   }
