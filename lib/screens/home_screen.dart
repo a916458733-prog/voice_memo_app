@@ -57,20 +57,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---- 录音 ----
   Future<void> _startRecording() async {
-    final hasPermission = await _recorder.hasPermission();
-    if (!hasPermission) {
-      _showSnackBar('需要麦克风权限');
-      return;
-    }
-
     try {
+      final hasPermission = await _recorder.hasPermission();
+      if (!hasPermission) {
+        _showSnackBar('需要麦克风权限');
+        return;
+      }
+
+      final filePath = _recordingService.todayFilePath;
       await _recorder.start(
         const RecordConfig(
           encoder: AudioEncoder.aacLc,
           bitRate: 128000,
           sampleRate: 44100,
         ),
-        path: _recordingService.todayFolderPath,
+        path: filePath,
       );
 
       setState(() {
@@ -79,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
 
       _timer = Timer.periodic(Duration(seconds: 1), (_) {
-        setState(() => _recordingSeconds++);
+        if (mounted) setState(() => _recordingSeconds++);
       });
     } catch (e) {
       _showSnackBar('录音启动失败: $e');
@@ -91,16 +92,12 @@ class _HomeScreenState extends State<HomeScreen> {
       final path = await _recorder.stop();
       _timer?.cancel();
 
-      setState(() => _isRecording = false);
+      if (mounted) setState(() => _isRecording = false);
 
       if (path != null) {
-        // 重命名为规范格式
-        final newName = _recordingService.generateFileName();
-        final newPath = path.replaceAll(path.split('/').last, newName);
-        File(path).renameSync(newPath);
-
+        // record 包返回的已经是完整路径，保留原文件
         _refreshRecordings();
-        _autoTranscribe(newPath);
+        _autoTranscribe(path);
       }
     } catch (e) {
       _showSnackBar('保存录音失败: $e');

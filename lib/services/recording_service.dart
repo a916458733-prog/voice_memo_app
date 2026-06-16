@@ -26,6 +26,12 @@ class RecordingService {
     return path;
   }
 
+  /// 获取今日完整文件路径（带文件名）
+  String get todayFilePath {
+    final folder = todayFolderPath;
+    return '$folder/${generateFileName()}';
+  }
+
   /// 生成文件名 HH-MM-SS.m4a
   String generateFileName() {
     final now = DateTime.now();
