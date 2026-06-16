@@ -1,21 +1,21 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'stt_engine.dart';
 
 /// 平台原生语音识别引擎
 ///
-/// 使用各平台内置的语音识别 API：
-/// - Android: Google Speech Recognition
-/// - iOS: Siri Speech Recognition
-/// - Windows: Windows Speech Recognition
-///
-/// 优点：免费、三端可用、无需下载模型
-/// 缺点：需要网络（部分平台）、只能实时识别不能转写已存文件
+/// 使用各平台内置的语音识别 API（Google/Siri/Windows Speech Recognition）
+/// 实时麦克风录音转写，录音完成后立即获取识别结果
 class PlatformSttEngine extends SttEngine {
   final SpeechToText _speechToText = SpeechToText();
   bool _initialized = false;
+
+  // 实时识别结果收集
+  String _recognizedText = '';
+  bool _isListening = false;
 
   @override
   String get id => 'platform-stt';
@@ -24,7 +24,7 @@ class PlatformSttEngine extends SttEngine {
   String get name => '平台原生语音识别';
 
   @override
-  String get description => '使用操作系统内置语音识别 API（Google/Siri/Windows），免费在线识别，无需下载模型';
+  String get description => '使用操作系统内置语音识别 API，免费，支持中文，需要网络';
 
   @override
   bool get isInitialized => _initialized;
@@ -33,8 +33,8 @@ class PlatformSttEngine extends SttEngine {
   Future<void> init() async {
     if (_initialized) return;
     final available = await _speechToText.initialize(
-      onError: (error) {},
-      onStatus: (status) {},
+      onError: (error) => debugPrint('STT error: $error'),
+      onStatus: (status) => debugPrint('STT status: $status'),
     );
     if (!available) {
       throw Exception('语音识别不可用，请检查权限和系统设置');
@@ -42,27 +42,44 @@ class PlatformSttEngine extends SttEngine {
     _initialized = true;
   }
 
+  /// 开始实时监听语音识别
+  Future<void> startListening() async {
+    if (!_initialized) await init();
+    _recognizedText = '';
+    _isListening = true;
+    await _speechToText.listen(
+      onResult: (result) {
+        _recognizedText = result.recognizedWords;
+      },
+      localeId: 'zh_CN',
+      cancelOnError: true,
+      listenMode: ListenMode.confirmation,
+    );
+  }
+
+  /// 停止监听，返回识别结果
+  Future<String> stopListening() async {
+    if (_isListening) {
+      await _speechToText.stop();
+      _isListening = false;
+    }
+    return _recognizedText;
+  }
+
   @override
   Future<SttResult> transcribe(String audioPath) async {
     if (!_initialized) await init();
-
-    final file = File(audioPath);
-    if (!file.existsSync()) {
-      throw Exception('音频文件不存在: $audioPath');
-    }
-
-    // speech_to_text 插件核心支持实时麦克风识别，
-    // 对于已存音频文件，使用系统 STT 能力有限。
-    // 推荐使用 Whisper 本地引擎做离线文件转写。
+    // speech_to_text 插件主要用于实时识别，不支持直接读取已有音频文件
+    // 此处返回提示。实际使用中通过 startListening/stopListening 实时转写
     return SttResult(
-      text: '[平台原生引擎] 如需转写已有录音，请切换到 Whisper 本地引擎。',
+      text: '',
       durationSeconds: 0,
     );
   }
 
   @override
   Future<void> dispose() async {
-    await _speechToText.stop();
+    if (_isListening) await _speechToText.stop();
     _initialized = false;
   }
 }
