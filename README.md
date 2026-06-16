@@ -1,16 +1,29 @@
-# voice_memo_app
+# 语音速记 App
 
-A new Flutter project.
+三端通用语音速记应用 (Android / iOS / Windows)
 
-## Getting Started
+## 功能
 
-This project is a starting point for a Flutter application.
+- 🎤 一键录音，自动按日期归档
+- 📝 语音转文字（引擎插件架构，可切换）
+- 🔊 逐句回放（类似讯飞语记）
+- ✏️ 自定义标题，自动取转写前5字
+- 📄 导出 Word 文档
+- ➕ 续录功能
 
-A few resources to get you started if this is your first Flutter project:
+## STT 引擎体系
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+`lib/engines/` — 统一的引擎接口，支持切换和扩展。
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+接入新引擎：在 `lib/engines/` 下实现 `SttEngine` 接口，在 `stt_engine_manager.dart` 注册一行即可。
+
+详见 `lib/engines/engine_interface.md`
+
+## 构建
+
+```bash
+flutter pub get
+flutter build apk --debug     # Android
+flutter build ios              # iOS (需 Mac)
+flutter build windows          # Windows
+```
